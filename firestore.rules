@@ -76,7 +76,7 @@ service cloud.firestore {
         'customer','phone','date','start','end','bookingType','notes','status','createdAt'
       ]) &&
       request.resource.data.keys().hasOnly([
-        'customer','phone','date','start','end','notes','status','createdAt'
+        'customer','phone','date','start','end','bookingType','notes','status','createdAt'
       ]) &&
       request.resource.data.customer is string &&
       request.resource.data.customer.size() > 0 &&
