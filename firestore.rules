@@ -6,13 +6,41 @@ service cloud.firestore {
       return signedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
+
+    // Admin membership is provisioned manually by the project owner.
+    // Clients can read only their own membership record; no client can grant access.
     match /admins/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
-    match /bookings/{id} {
+
+    match /bookings/{bookingId} {
       allow read, create, update, delete: if isAdmin();
     }
+    match /customers/{customerId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /staff/{staffId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /expenses/{expenseId} {
+      allow read, create, update, delete: if isAdmin();
+    }
+    match /bookingRequests/{requestId} {
+      // Public request form may submit a limited request; only admins may view or process it.
+      allow create: if request.resource.data.keys().hasOnly([
+        'customer','phone','date','start','end','notes','status','createdAt'
+      ]) &&
+      request.resource.data.customer is string &&
+      request.resource.data.customer.size() > 0 &&
+      request.resource.data.phone is string &&
+      request.resource.data.date is string &&
+      request.resource.data.start is string &&
+      request.resource.data.end is string &&
+      request.resource.data.status == 'Pending';
+      allow read, update, delete: if isAdmin();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
