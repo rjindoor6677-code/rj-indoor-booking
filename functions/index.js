@@ -32,11 +32,16 @@ function validateBooking(b) {
   }
 }
 async function assertNoOverlap(tx, date, start, end, excludeId) {
+  // A per-date lock document makes concurrent transactions for the same day contend,
+  // preventing two simultaneous requests from both observing an empty slot.
+  const lockRef=db.collection("bookingLocks").doc(date);
+  await tx.get(lockRef);
   const q=db.collection("bookings").where("date","==",date);
   const snap=await tx.get(q);
   const clash=snap.docs.some(d=>d.id!==excludeId && d.data().status!=="Cancelled" &&
     start<d.data().end && end>d.data().start);
   if (clash) throw new HttpsError("already-exists", "This time overlaps another active booking.");
+  tx.set(lockRef,{updatedAt:FieldValue.serverTimestamp()},{merge:true});
 }
 exports.createBooking = onCall({region:REGION}, async (request) => {
   const uid=await requireAdmin(request);
