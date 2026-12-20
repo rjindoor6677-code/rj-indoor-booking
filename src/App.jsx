@@ -5,7 +5,8 @@ import {addDoc,collection,deleteDoc,doc,onSnapshot,orderBy,query,serverTimestamp
 import {auth,db} from "./firebase";
 const money=n=>"Rs. "+Number(n||0).toLocaleString("en-LK");
 const aliasEmail=u=>u.trim().toLowerCase()+"@rjindoor.local";
-const todayISO=()=>new Date().toISOString().slice(0,10);
+const todayISO=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
+const validDate=s=>{if(!/^\\d{4}-\\d{2}-\\d{2}$/.test(s))return false;const d=new Date(`${s}T00:00:00`);return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===s};
 export default function App(){
  const [user,setUser]=useState(null),[ready,setReady]=useState(false),[username,setUsername]=useState(""),[password,setPassword]=useState(""),[error,setError]=useState("");
  const [tab,setTab]=useState("Dashboard"),[customerSearch,setCustomerSearch]=useState(""),[bookings,setBookings]=useState([]),[requests,setRequests]=useState([]),[staff,setStaff]=useState([]),[expenses,setExpenses]=useState([]),[busy,setBusy]=useState(false);
@@ -23,7 +24,7 @@ export default function App(){
  const collected=active.reduce((n,b)=>n+Number(b.advance||0),0);
  async function login(e){e.preventDefault();setError("");try{await signInWithEmailAndPassword(auth,aliasEmail(username),password)}catch(e){setError("Login failed. Check username, password and admins/{uid} setup.")}}
  async function saveBooking(e){e.preventDefault();setBusy(true);try{
- if(!form.customer.trim()||!form.phone.trim()||Number(form.price)<=0||form.end<=form.start)throw Error("Check customer, price and time.");
+ if(!form.customer.trim()||form.customer.trim().length>80||!/^\\+?[0-9 ()-]{7,20}$/.test(form.phone.trim())||!validDate(form.date)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(form.start)||!/^([01]\\d|2[0-3]):[0-5]\\d$/.test(form.end)||form.end<=form.start||!Number.isFinite(Number(form.price))||Number(form.price)<=0)throw Error("Check customer details, phone, date, price and time.");
  const clash=active.some(b=>b.date===form.date&&form.start<b.end&&form.end>b.start);
  if(clash)throw Error("This time overlaps another active booking.");
  const price=Number(form.price),discount=Number(form.discount||0),advance=Number(form.advance||0);
