@@ -1,57 +1,60 @@
-import React,{useEffect,useMemo,useState} from "react";
+import React,{useEffect,useState} from "react";
+import PublicBooking from "./PublicBooking.jsx";
 import {onAuthStateChanged,signInWithEmailAndPassword,signOut} from "firebase/auth";
-import {addDoc,collection,deleteDoc,doc,onSnapshot,orderBy,query,serverTimestamp} from "firebase/firestore";
-import {auth,db} from "./firebase";
-
-const money = n => `Rs. ${Number(n||0).toLocaleString("en-LK")}`;
-const aliasEmail = username => `${username.trim().toLowerCase()}@rjindoor.local`;
-
+import {addDoc,collection,deleteDoc,doc,onSnapshot,orderBy,query,serverTimestamp,updateDoc} from "firebase/firestore";
+import {httpsCallable} from "firebase/functions";
+import {auth,db,functions} from "./firebase";
+const money=n=>"Rs. "+Number(n||0).toLocaleString("en-LK");
+const aliasEmail=u=>u.trim().toLowerCase()+"@rjindoor.local";
+const todayISO=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
+const validDate=s=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const [y,m,d]=s.split("-").map(Number);const date=new Date(y,m-1,d);return date.getFullYear()===y&&date.getMonth()===m-1&&date.getDate()===d};
 export default function App(){
-  const [user,setUser]=useState(null),[authReady,setAuthReady]=useState(false);
-  const [username,setUsername]=useState(""),[password,setPassword]=useState(""),[loginError,setLoginError]=useState("");
-  const [bookings,setBookings]=useState([]),[tab,setTab]=useState("Dashboard"),[busy,setBusy]=useState(false);
-  const [form,setForm]=useState({customer:"",phone:"",date:new Date().toISOString().slice(0,10),start:"09:00",end:"10:00",source:"WhatsApp",price:"",discount:"0",advance:"0",notes:""});
-  useEffect(()=>onAuthStateChanged(auth,u=>{setUser(u);setAuthReady(true)}),[]);
-  useEffect(()=>{
-    if(!user)return;
-    const q=query(collection(db,"bookings"),orderBy("createdAt","desc"));
-    return onSnapshot(q,s=>setBookings(s.docs.map(d=>({id:d.id,...d.data()}))),e=>console.error(e));
-  },[user]);
-  const today=new Date().toISOString().slice(0,10);
-  const todayBookings=bookings.filter(b=>b.date===today);
-  const todayIncome=todayBookings.reduce((a,b)=>a+Number(b.advance||0),0);
-  const totalBalance=bookings.reduce((a,b)=>a+Math.max(0,Number(b.price||0)-Number(b.discount||0)-Number(b.advance||0)),0);
-  async function login(e){e.preventDefault();setLoginError("");try{await signInWithEmailAndPassword(auth,aliasEmail(username),password)}catch(err){setLoginError("Login failed. Check username/password and Firebase admin setup.")}}
-  async function saveBooking(e){
-    e.preventDefault();setBusy(true);
-    try{
-      const startAt=new Date(`${form.date}T${form.start}`),endAt=new Date(`${form.date}T${form.end}`);
-      if(!form.customer.trim()||!form.phone.trim()||!form.price||endAt<=startAt)throw new Error("Please check customer details, price and time.");
-      const clash=bookings.some(b=>b.date===form.date && b.status!=="Cancelled" && form.start<b.end && form.end>b.start);
-      if(clash)throw new Error("This time overlaps an existing booking.");
-      await addDoc(collection(db,"bookings"),{...form,price:Number(form.price),discount:Number(form.discount||0),advance:Number(form.advance||0),balance:Math.max(0,Number(form.price)-Number(form.discount||0)-Number(form.advance||0)),status:"Confirmed",createdBy:user.uid,createdAt:serverTimestamp()});
-      setForm(f=>({...f,customer:"",phone:"",price:"",discount:"0",advance:"0",notes:""}));setTab("Bookings");alert("Booking saved.");
-    }catch(err){alert(err.message||"Could not save booking.");}finally{setBusy(false)}
-  }
-  async function removeBooking(id){if(confirm("Delete this booking?"))await deleteDoc(doc(db,"bookings",id))}
-  if(!authReady)return <div className="loading">Loading RJ INDOOR…</div>;
-  if(!user)return <main className="login-wrap"><section className="login-card"><div className="brand-mark">RJ</div><h1>RJ INDOOR</h1><p>Booking Management</p><form onSubmit={login}><label>Username</label><input value={username} onChange={e=>setUsername(e.target.value)} placeholder="e.g. hansaja" required/><label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} placeholder="Your password" required/><button className="primary">Sign in</button>{loginError&&<p className="error">{loginError}</p>}</form><small>Authorized administrators only</small></section></main>;
-  return <div className="app"><header><div className="brand"><div className="brand-mark small">RJ</div><div><b>RJ INDOOR</b><small>BOOKING MANAGER</small></div></div><button className="ghost" onClick={()=>signOut(auth)}>Sign out</button></header>
-  <nav>{["Dashboard","Bookings","New Booking","Reports"].map(x=><button className={tab===x?"active":""} onClick={()=>setTab(x)} key={x}>{x}</button>)}</nav>
-  <main>
-  {tab==="Dashboard"&&<><h2>Dashboard</h2><p className="muted">Today at a glance</p><div className="stats"><article><span>Today's Bookings</span><strong>{todayBookings.length}</strong></article><article><span>Advance Collected Today</span><strong>{money(todayIncome)}</strong></article><article><span>Outstanding Balance</span><strong>{money(totalBalance)}</strong></article></div><h3>Today's Schedule</h3><BookingList items={todayBookings} onDelete={removeBooking}/></>}
-  {tab==="Bookings"&&<><h2>All Bookings</h2><BookingList items={bookings} onDelete={removeBooking}/></>}
-  {tab==="New Booking"&&<><h2>New Booking</h2><form className="booking-form" onSubmit={saveBooking}>
-    <label>Customer Name</label><input value={form.customer} onChange={e=>setForm({...form,customer:e.target.value})} required/>
-    <label>Phone Number</label><input value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} required/>
-    <div className="two"><div><label>Date</label><input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/></div><div><label>Booking Source</label><select value={form.source} onChange={e=>setForm({...form,source:e.target.value})}><option>WhatsApp</option><option>Phone Call</option><option>Walk-in</option><option>Facebook</option><option>Other</option></select></div></div>
-    <div className="two"><div><label>Start Time</label><input type="time" value={form.start} onChange={e=>setForm({...form,start:e.target.value})}/></div><div><label>End Time</label><input type="time" value={form.end} onChange={e=>setForm({...form,end:e.target.value})}/></div></div>
-    <div className="two"><div><label>Price (LKR)</label><input type="number" min="0" value={form.price} onChange={e=>setForm({...form,price:e.target.value})} required/></div><div><label>Discount (LKR)</label><input type="number" min="0" value={form.discount} onChange={e=>setForm({...form,discount:e.target.value})}/></div></div>
-    <label>Advance Payment (LKR)</label><input type="number" min="0" value={form.advance} onChange={e=>setForm({...form,advance:e.target.value})}/>
-    <label>Notes</label><textarea value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/>
-    <div className="balance">Balance Due: <b>{money(Math.max(0,Number(form.price||0)-Number(form.discount||0)-Number(form.advance||0)))}</b></div>
-    <button className="primary" disabled={busy}>{busy?"Saving…":"Save Booking"}</button></form></>}
-  {tab==="Reports"&&<><h2>Reports</h2><div className="stats"><article><span>Total Bookings</span><strong>{bookings.length}</strong></article><article><span>Advance Received</span><strong>{money(bookings.reduce((a,b)=>a+Number(b.advance||0),0))}</strong></article><article><span>Balance Due</span><strong>{money(totalBalance)}</strong></article></div><p className="muted">Reports use the bookings currently stored in your Firebase database.</p></>}
-  </main><footer>RJ INDOOR · Kotikawatta · 0713861608</footer></div>
+ const [user,setUser]=useState(null),[ready,setReady]=useState(false),[username,setUsername]=useState(""),[password,setPassword]=useState(""),[error,setError]=useState("");
+ const [tab,setTab]=useState("Dashboard"),[customerSearch,setCustomerSearch]=useState(""),[bookings,setBookings]=useState([]),[requests,setRequests]=useState([]),[staff,setStaff]=useState([]),[expenses,setExpenses]=useState([]),[busy,setBusy]=useState(false);
+ const [form,setForm]=useState({customer:"",phone:"",date:todayISO(),start:"09:00",end:"10:00",source:"WhatsApp",price:"",discount:"0",advance:"0",notes:""});
+ const [expense,setExpense]=useState({title:"",amount:"",date:todayISO(),category:"Other"}),[staffName,setStaffName]=useState("");
+ const callCreateBooking=httpsCallable(functions,"createBooking");
+ const callUpdateBooking=httpsCallable(functions,"updateBooking");
+ const callAcceptRequest=httpsCallable(functions,"acceptBookingRequest");
+ useEffect(()=>onAuthStateChanged(auth,u=>{setUser(u);setReady(true)}),[]);
+ useEffect(()=>{if(!user)return;const unsub=[
+ onSnapshot(query(collection(db,"bookings"),orderBy("createdAt","desc")),s=>setBookings(s.docs.map(d=>({id:d.id,...d.data()}))),e=>console.error(e)),
+ onSnapshot(query(collection(db,"bookingRequests"),orderBy("createdAt","desc")),s=>setRequests(s.docs.map(d=>({id:d.id,...d.data()}))),()=>setRequests([])),
+ onSnapshot(collection(db,"staff"),s=>setStaff(s.docs.map(d=>({id:d.id,...d.data()})))),
+ onSnapshot(collection(db,"expenses"),s=>setExpenses(s.docs.map(d=>({id:d.id,...d.data()}))))
+ ];return ()=>unsub.forEach(f=>f())},[user]);
+ const active=bookings.filter(b=>b.status!=="Cancelled"),todays=active.filter(b=>b.date===todayISO());
+ const outstanding=active.reduce((n,b)=>n+Math.max(0,Number(b.price||0)-Number(b.discount||0)-Number(b.advance||0)),0);
+ const collected=active.reduce((n,b)=>n+Number(b.advance||0),0);
+ async function login(e){e.preventDefault();setError("");try{await signInWithEmailAndPassword(auth,aliasEmail(username),password)}catch(e){setError("Login failed. Check username, password and admins/{uid} setup.")}}
+ async function saveBooking(e){e.preventDefault();setBusy(true);try{
+ if(!form.customer.trim()||form.customer.trim().length>80||!/^\+?[0-9 ()-]{7,20}$/.test(form.phone.trim())||!validDate(form.date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.end)||form.end<=form.start||!Number.isFinite(Number(form.price))||Number(form.price)<=0)throw Error("Check customer details, phone, date, price and time.");
+ const price=Number(form.price),discount=Number(form.discount||0),advance=Number(form.advance||0);
+ if(discount>price||advance>price-discount)throw Error("Discount or advance is greater than the payable amount.");
+ await callCreateBooking({booking:{...form,price,discount,advance}});
+ setForm({...form,customer:"",phone:"",price:"",discount:"0",advance:"0",notes:""});setTab("Bookings");alert("Booking saved.");
+ }catch(e){alert(e.message||"Could not save booking.")}finally{setBusy(false)}}
+ async function changePayment(b){const val=prompt("Enter total advance received (LKR):",String(b.advance||0));if(val===null)return;const n=Number(val),due=Number(b.price||0)-Number(b.discount||0);if(!Number.isFinite(n)||n<0||n>due)return alert("Enter a valid amount.");await callUpdateBooking({bookingId:b.id,updates:{advance:n}})}
+ async function editBooking(b){const customer=prompt("Customer name:",b.customer||"");if(customer===null)return;const phone=prompt("Phone number:",b.phone||"");if(phone===null)return;const date=prompt("Date (YYYY-MM-DD):",b.date||"");if(date===null)return;const start=prompt("Start time (HH:MM):",b.start||"");if(start===null)return;const end=prompt("End time (HH:MM):",b.end||"");if(end===null)return;if(!customer.trim()||!phone.trim()||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^\d{2}:\d{2}$/.test(start)||!/^\d{2}:\d{2}$/.test(end)||end<=start)return alert("Invalid booking details.");await callUpdateBooking({bookingId:b.id,updates:{customer,phone,date,start,end}})}
+ async function cancelBooking(b){if(confirm("Cancel this booking? It will remain in history."))await callUpdateBooking({bookingId:b.id,updates:{status:"Cancelled"}})}
+ async function addExpense(e){e.preventDefault();if(Number(expense.amount)<=0)return alert("Enter a valid expense.");await addDoc(collection(db,"expenses"),{...expense,amount:Number(expense.amount),createdAt:serverTimestamp(),createdBy:user.uid});setExpense({...expense,title:"",amount:""});}
+ async function addStaff(e){e.preventDefault();if(!staffName.trim())return;await addDoc(collection(db,"staff"),{name:staffName.trim(),active:true,createdAt:serverTimestamp()});setStaffName("")}
+ function wa(b){const phone=String(b.phone||"").replace(/\D/g,"").replace(/^0/,"94");const msg="Hello "+b.customer+", your RJ INDOOR booking is "+b.date+" from "+b.start+" to "+b.end+". Booking status: "+b.status+". Thank you.";window.open("https://wa.me/"+phone+"?text="+encodeURIComponent(msg),"_blank","noopener,noreferrer")}
+ if(new URLSearchParams(window.location.search).get("booking")==="online")return <PublicBooking/>;
+ if(!ready)return <div className="loading">Loading RJ INDOOR…</div>;
+ if(!user)return <main className="login-wrap"><section className="login-card"><div className="brand-mark">RJ</div><h1>RJ INDOOR</h1><p>Booking Management</p><form onSubmit={login}><label>Username</label><input value={username} onChange={e=>setUsername(e.target.value)} placeholder="e.g. hansaja" required/><label>Password</label><input type="password" value={password} onChange={e=>setPassword(e.target.value)} required/><button className="primary">Sign in</button>{error&&<p className="error">{error}</p>}</form><small>Authorized administrators only</small><p><a href="?booking=online">Request a booking online</a></p></section></main>;
+ const tabs=["Dashboard","Bookings","Customer History","New Booking","Online Requests","Staff","Expenses","Reports"];
+ return <div className="app"><header><div className="brand"><div className="brand-mark small">RJ</div><div><b>RJ INDOOR</b><small>BOOKING MANAGER</small></div></div><button className="ghost" onClick={()=>signOut(auth)}>Sign out</button></header>
+ <nav>{tabs.map(t=><button className={tab===t?"active":""} onClick={()=>setTab(t)} key={t}>{t}</button>)}</nav><main>
+ {tab==="Dashboard"&&<><h2>Dashboard</h2><p className="muted">Daily operations overview · {todayISO()}</p><div className="stats"><article><span>Today's Bookings</span><strong>{todays.length}</strong></article><article><span>Advance Collected</span><strong>{money(todays.reduce((n,b)=>n+Number(b.advance||0),0))}</strong></article><article><span>Total Outstanding</span><strong>{money(outstanding)}</strong></article><article><span>Pending Online Requests</span><strong>{requests.filter(r=>r.status==="Pending").length}</strong></article></div><h3>Today's Schedule</h3><BookingList items={todays} onEdit={editBooking} onPay={changePayment} onCancel={cancelBooking} onWhatsApp={wa}/></>}
+ {tab==="Bookings"&&<><h2>All Bookings</h2><BookingList items={bookings} onEdit={editBooking} onPay={changePayment} onCancel={cancelBooking} onWhatsApp={wa}/></>}
+ {tab==="Customer History"&&<><h2>Customer History</h2><p className="muted">Search previous bookings by customer name or phone number.</p><input className="search-input" placeholder="Search name or phone..." value={customerSearch} onChange={e=>setCustomerSearch(e.target.value)}/><BookingList items={bookings.filter(b=>(b.customer||"").toLowerCase().includes(customerSearch.toLowerCase())||(b.phone||"").includes(customerSearch))} onEdit={editBooking} onPay={changePayment} onCancel={cancelBooking} onWhatsApp={wa}/></>}
+ {tab==="New Booking"&&<><h2>New Booking</h2><form className="booking-form" onSubmit={saveBooking}><label>Customer Name</label><input value={form.customer} onChange={e=>setForm({...form,customer:e.target.value})} required/><label>Phone Number</label><input value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})} required/><div className="two"><div><label>Date</label><input type="date" value={form.date} onChange={e=>setForm({...form,date:e.target.value})}/></div><div><label>Booking Source</label><select value={form.source} onChange={e=>setForm({...form,source:e.target.value})}>{["WhatsApp","Phone Call","Walk-in","Facebook","Other"].map(x=><option key={x}>{x}</option>)}</select></div></div><div className="two"><div><label>Start Time</label><input type="time" value={form.start} onChange={e=>setForm({...form,start:e.target.value})}/></div><div><label>End Time</label><input type="time" value={form.end} onChange={e=>setForm({...form,end:e.target.value})}/></div></div><div className="two"><div><label>Price (LKR)</label><input type="number" min="1" value={form.price} onChange={e=>setForm({...form,price:e.target.value})} required/></div><div><label>Discount (LKR)</label><input type="number" min="0" value={form.discount} onChange={e=>setForm({...form,discount:e.target.value})}/></div></div><label>Advance Payment (LKR)</label><input type="number" min="0" value={form.advance} onChange={e=>setForm({...form,advance:e.target.value})}/><label>Notes</label><textarea value={form.notes} onChange={e=>setForm({...form,notes:e.target.value})}/><div className="balance"><span>Balance Due</span><b>{money(Math.max(0,Number(form.price||0)-Number(form.discount||0)-Number(form.advance||0)))}</b></div><button className="primary" disabled={busy}>{busy?"Saving…":"Save Booking"}</button></form></>}
+ {tab==="Online Requests"&&<><h2>Online Booking Requests</h2><p className="muted">Public requests appear here for admin review. Confirm them manually after checking availability.</p><RequestList items={requests} onAccept={async r=>{const amount=Number(window.prompt("Agreed booking price (LKR):",""));if(!Number.isFinite(amount)||amount<=0)return;try{await callAcceptRequest({requestId:r.id,price:amount});alert("Booking confirmed.");}catch(e){alert(e.message||"Could not confirm request.");}}} onReject={r=>updateDoc(doc(db,"bookingRequests",r.id),{status:"Declined",processedAt:serverTimestamp()})}/></>}
+ {tab==="Staff"&&<><h2>Staff Management</h2><form className="inline-form" onSubmit={addStaff}><input placeholder="Staff member name" value={staffName} onChange={e=>setStaffName(e.target.value)} required/><button className="primary">Add Staff</button></form><div className="simple-list">{staff.map(s=><article key={s.id}><b>{s.name}</b><button className="delete" onClick={()=>deleteDoc(doc(db,"staff",s.id))}>Remove</button></article>)}</div></>}
+ {tab==="Expenses"&&<><h2>Expense Tracking</h2><form className="booking-form" onSubmit={addExpense}><label>Description</label><input value={expense.title} onChange={e=>setExpense({...expense,title:e.target.value})} required/><div className="two"><div><label>Amount (LKR)</label><input type="number" min="1" value={expense.amount} onChange={e=>setExpense({...expense,amount:e.target.value})} required/></div><div><label>Date</label><input type="date" value={expense.date} onChange={e=>setExpense({...expense,date:e.target.value})}/></div></div><label>Category</label><select value={expense.category} onChange={e=>setExpense({...expense,category:e.target.value})}>{["Rent","Utilities","Salary","Maintenance","Supplies","Other"].map(x=><option key={x}>{x}</option>)}</select><button className="primary">Save Expense</button></form><div className="simple-list">{expenses.sort((a,b)=>(b.date||"").localeCompare(a.date||"")).map(x=><article key={x.id}><div><b>{x.title}</b><small>{x.date} · {x.category}</small></div><strong>{money(x.amount)}</strong><button className="delete" onClick={()=>deleteDoc(doc(db,"expenses",x.id))}>Delete</button></article>)}</div></>}
+ {tab==="Reports"&&<><h2>Business Summary</h2><div className="stats"><article><span>Active Bookings</span><strong>{active.length}</strong></article><article><span>Advance Collected</span><strong>{money(collected)}</strong></article><article><span>Outstanding Balance</span><strong>{money(outstanding)}</strong></article><article><span>Total Expenses</span><strong>{money(expenses.reduce((n,x)=>n+Number(x.amount||0),0))}</strong></article></div><h3>Monthly Booking Summary</h3><div className="simple-list">{Array.from(new Set(active.map(b=>(b.date||"").slice(0,7)))).sort().reverse().map(m=>{const rows=active.filter(b=>(b.date||"").startsWith(m));return <article key={m}><b>{m}</b><span>{rows.length} bookings</span><strong>{money(rows.reduce((n,b)=>n+Number(b.advance||0),0))} received</strong></article>})}</div></>}
+ </main><footer>RJ INDOOR · Kotikawatta · 0713861608 · LKR</footer></div>
 }
-function BookingList({items,onDelete}){if(!items.length)return <div className="empty">No bookings yet.</div>;return <div className="booking-list">{items.map(b=><article className="booking" key={b.id}><div><b>{b.customer}</b><small>{b.date} · {b.start}–{b.end} · {b.source}</small><small>{b.phone}</small></div><div className="booking-money"><b>{money(b.price)}</b><small>Advance {money(b.advance)} · Due {money(b.balance)}</small><button className="delete" onClick={()=>onDelete(b.id)}>Delete</button></div></article>)}</div>}
+function BookingList({items,onEdit,onPay,onCancel,onWhatsApp}){if(!items.length)return <div className="empty">No bookings found.</div>;return <div className="booking-list">{items.map(b=><article className={"booking "+(b.status==="Cancelled"?"cancelled":"")} key={b.id}><div className="booking-info"><b>{b.customer}</b><small>{b.date} · {b.start}–{b.end} · {b.source}</small><small>{b.phone} · <span className="status">{b.status||"Confirmed"}</span></small><small>{b.notes||""}</small></div><div className="booking-money"><b>{money(b.price)}</b><small>Advance {money(b.advance)} · Due {money(b.balance)}</small>{b.status!=="Cancelled"&&<div className="actions"><button onClick={()=>onEdit(b)}>Edit</button><button onClick={()=>onPay(b)}>Payment</button><button onClick={()=>onWhatsApp(b)}>WhatsApp</button><button className="delete" onClick={()=>onCancel(b)}>Cancel</button></div>}</div></article>)}</div>}
+function RequestList({items,onAccept,onReject}){if(!items.length)return <div className="empty">No online requests found.</div>;return <div className="booking-list">{items.map(r=><article className="booking" key={r.id}><div><b>{r.customer}</b><small>{r.date} · {r.start}–{r.end} · {r.phone}</small><small>{r.notes||""}</small><small className="status">{r.status}</small></div>{r.status==="Pending"&&<div className="actions"><button onClick={()=>onAccept(r)}>Confirm</button><button className="delete" onClick={()=>onReject(r)}>Decline</button></div>}</article>)}</div>}
