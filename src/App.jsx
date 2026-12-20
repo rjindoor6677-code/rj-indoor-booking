@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from "react";
+import PublicBooking from "./PublicBooking.jsx";
 import {onAuthStateChanged,signInWithEmailAndPassword,signOut} from "firebase/auth";
 import {addDoc,collection,deleteDoc,doc,onSnapshot,orderBy,query,serverTimestamp,updateDoc} from "firebase/firestore";
 import {auth,db} from "./firebase";
