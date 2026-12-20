@@ -6,17 +6,49 @@ service cloud.firestore {
       return signedIn() &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
-
-    // Admin membership is provisioned only by the project owner.
+    function lockAdvanced(date) {
+      return existsAfter(/databases/$(database)/documents/bookingLocks/$(date)) &&
+        getAfter(/databases/$(database)/documents/bookingLocks/$(date)).data.updatedBy == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/bookingLocks/$(date)).data.version ==
+          (exists(/databases/$(database)/documents/bookingLocks/$(date))
+            ? get(/databases/$(database)/documents/bookingLocks/$(date)).data.version + 1
+            : 1);
+    }
     match /admins/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
     }
-
+    match /bookingLocks/{date} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() &&
+        request.resource.data.keys().hasOnly(['version','updatedBy','updatedAt']) &&
+        request.resource.data.version is int &&
+        request.resource.data.updatedBy == request.auth.uid &&
+        request.resource.data.updatedAt == request.time &&
+        (!exists(/databases/$(database)/documents/bookingLocks/$(date)) ||
+          request.resource.data.version == resource.data.version + 1);
+      allow delete: if false;
+    }
     match /bookings/{bookingId} {
       allow read: if isAdmin();
-      // All booking writes must pass through transactional callable Cloud Functions.
-      allow create, update, delete: if false;
+      allow create: if isAdmin() && lockAdvanced(request.resource.data.date) &&
+        request.resource.data.status == 'Confirmed' &&
+        request.resource.data.customer is string && request.resource.data.customer.size() > 0 &&
+        request.resource.data.customer.size() <= 80 &&
+        request.resource.data.phone is string && request.resource.data.phone.size() >= 7 &&
+        request.resource.data.phone.size() <= 20 &&
+        request.resource.data.date is string && request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+        request.resource.data.start is string && request.resource.data.start.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
+        request.resource.data.end is string && request.resource.data.end.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
+        request.resource.data.start < request.resource.data.end &&
+        request.resource.data.price is number && request.resource.data.price > 0 &&
+        request.resource.data.discount is number && request.resource.data.discount >= 0 &&
+        request.resource.data.advance is number && request.resource.data.advance >= 0 &&
+        request.resource.data.advance + request.resource.data.discount <= request.resource.data.price;
+      allow update: if isAdmin() && lockAdvanced(request.resource.data.date) &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data.status in ['Confirmed','Cancelled'];
+      allow delete: if false;
     }
     match /customers/{customerId} {
       allow read, create, update, delete: if isAdmin();
@@ -27,9 +59,7 @@ service cloud.firestore {
     match /expenses/{expenseId} {
       allow read, create, update, delete: if isAdmin();
     }
-
     match /bookingRequests/{requestId} {
-      // Anonymous customers may submit requests only; they cannot read or modify them.
       allow create: if request.resource.data.keys().hasAll([
         'customer','phone','date','start','end','notes','status','createdAt'
       ]) &&
@@ -55,7 +85,6 @@ service cloud.firestore {
       request.resource.data.createdAt == request.time;
       allow read, update, delete: if isAdmin();
     }
-
     match /{document=**} {
       allow read, write: if false;
     }
