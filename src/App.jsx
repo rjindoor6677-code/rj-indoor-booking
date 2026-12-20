@@ -72,6 +72,31 @@ export default function App(){
  </main><footer>RJ INDOOR · Kotikawatta · 0713861608 · LKR</footer></div>
 }
 function BookingList({items,onEdit,onPay,onCancel,onWhatsApp}){if(!items.length)return <div className="empty">No bookings found.</div>;return <div className="booking-list">{items.map(b=><article className={"booking "+(b.status==="Cancelled"?"cancelled":"")} key={b.id}><div className="booking-info"><b>{b.customer}</b><small>{b.bookingType==="Permanent"?"Every day from "+b.date:b.date} · {b.start}–{b.end} · {b.source}</small><small>{b.phone} · <span className="status">{b.status||"Confirmed"}</span></small><small>{b.notes||""}</small></div><div className="booking-money"><b>{money(b.price)}</b><small>Advance {money(b.advance)} · Due {money(b.balance)}</small>{b.status!=="Cancelled"&&<div className="actions"><button onClick={()=>onEdit(b)}>Edit</button><button onClick={()=>onPay(b)}>Payment</button><button onClick={()=>onWhatsApp(b)}>WhatsApp</button><button className="delete" onClick={()=>onCancel(b)}>Cancel</button></div>}</div></article>)}</div>}
-function RequestList({items,onAccept,onReject}){if(!items.length)return <div className="empty">No online requests found.</div>;return <div className="booking-list">{items.map(r=>{const permanent=r.bookingType==="Permanent";return <article className="booking" key={r.id}><div className="booking-info"><b>{r.customer}</b><small>Phone: {r.phone}</small><small>Booking Type: <strong>{permanent?"PERMANENT BOOKING · EVERY DAY":"NORMAL BOOKING"}</strong></small><small>{permanent?"Every day from "+r.date:r.date} · {r.start}–{r.end}</small><small>Notes: {r.notes||"No additional notes"}</small><small className="status">Request Status: {r.status}</small></div>{r.status==="Pending"&&<div className="actions"><button onClick={()=>onAccept(r)}>Confirm</button><button className="delete" onClick={()=>onReject(r)}>Decline</button></div>}</article>})}</div>}
+function RequestList({items,onAccept,onReject}){
+ const [expanded,setExpanded]=useState({});
+ if(!items.length)return <div className="empty">No online requests found.</div>;
+ return <div className="booking-list">{items.map(r=>{
+  const permanent=r.bookingType==="Permanent",open=!!expanded[r.id];
+  return <article className="booking" key={r.id}>
+   <div className="booking-info">
+    <b>{r.customer||"Customer"}</b>
+    <small>{r.date} · {r.start}–{r.end}</small>
+    <small className="status">{r.status||"Pending"}</small>
+    <button type="button" onClick={()=>setExpanded(v=>({...v,[r.id]:!v[r.id]}))}>{open?"Hide Details":"View Details"}</button>
+    {open&&<div style={{marginTop:10,padding:12,background:"#f3f5ff",borderRadius:8}}>
+     <p><b>Booking Type:</b> {permanent?"PERMANENT BOOKING · EVERY DAY":"NORMAL BOOKING"}</p>
+     <p><b>Customer:</b> {r.customer||"—"}</p>
+     <p><b>Phone:</b> {r.phone||"—"}</p>
+     <p><b>{permanent?"Start Date":"Booking Date"}:</b> {r.date||"—"}</p>
+     <p><b>Time:</b> {r.start||"—"} – {r.end||"—"}</p>
+     {permanent&&<p><b>Repeat:</b> Every day from the selected date</p>}
+     <p><b>Notes:</b> {r.notes||"No additional notes"}</p>
+     <p><b>Request Status:</b> {r.status||"Pending"}</p>
+    </div>}
+   </div>
+   {r.status==="Pending"&&<div className="actions"><button onClick={()=>onAccept(r)}>Confirm</button><button className="delete" onClick={()=>onReject(r)}>Decline</button></div>}
+  </article>
+ })}</div>;
+}
 
 function TimePicker({value,onChange}){const [hour="09",minute="00"]=(value||"09:00").split(":");return <div style={{display:"flex",alignItems:"center",gap:"8px"}}><select aria-label="Hour" value={hour} onChange={e=>onChange(e.target.value+":"+minute)} style={{flex:1}}>{Array.from({length:24},(_,i)=>String(i).padStart(2,"0")).map(v=><option key={v} value={v}>{v}</option>)}</select><b style={{fontSize:"20px"}}>:</b><select aria-label="Minute" value={minute} onChange={e=>onChange(hour+":"+e.target.value)} style={{flex:1}}>{Array.from({length:60},(_,i)=>String(i).padStart(2,"0")).map(v=><option key={v} value={v}>{v}</option>)}</select></div>}
