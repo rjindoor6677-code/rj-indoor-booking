@@ -1,7 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
-import { getFunctions } from "firebase/functions";
 
 // Firebase web config supplied by the RJ INDOOR owner.
 // Never add service-account credentials or private keys to this file.
