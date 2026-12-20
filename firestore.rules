@@ -14,7 +14,9 @@ service cloud.firestore {
     }
 
     match /bookings/{bookingId} {
-      allow read, create, update, delete: if isAdmin();
+      allow read: if isAdmin();
+      // All booking writes must pass through transactional callable Cloud Functions.
+      allow create, update, delete: if false;
     }
     match /customers/{customerId} {
       allow read, create, update, delete: if isAdmin();
