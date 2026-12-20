@@ -7,8 +7,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    // Admin membership is provisioned manually by the project owner.
-    // Clients can read only their own membership record; no client can grant access.
+    // Admin membership is provisioned only by the project owner.
     match /admins/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;
       allow write: if false;
@@ -26,18 +25,32 @@ service cloud.firestore {
     match /expenses/{expenseId} {
       allow read, create, update, delete: if isAdmin();
     }
+
     match /bookingRequests/{requestId} {
-      // Public request form may submit a limited request; only admins may view or process it.
-      allow create: if request.resource.data.keys().hasOnly([
+      // Anonymous customers may submit requests only; they cannot read or modify them.
+      allow create: if request.resource.data.keys().hasAll([
+        'customer','phone','date','start','end','notes','status','createdAt'
+      ]) &&
+      request.resource.data.keys().hasOnly([
         'customer','phone','date','start','end','notes','status','createdAt'
       ]) &&
       request.resource.data.customer is string &&
       request.resource.data.customer.size() > 0 &&
+      request.resource.data.customer.size() <= 80 &&
       request.resource.data.phone is string &&
+      request.resource.data.phone.size() >= 7 &&
+      request.resource.data.phone.size() <= 20 &&
       request.resource.data.date is string &&
+      request.resource.data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
       request.resource.data.start is string &&
+      request.resource.data.start.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
       request.resource.data.end is string &&
-      request.resource.data.status == 'Pending';
+      request.resource.data.end.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$') &&
+      request.resource.data.start < request.resource.data.end &&
+      request.resource.data.notes is string &&
+      request.resource.data.notes.size() <= 500 &&
+      request.resource.data.status == 'Pending' &&
+      request.resource.data.createdAt == request.time;
       allow read, update, delete: if isAdmin();
     }
 
