@@ -7,6 +7,7 @@ const money=n=>"Rs. "+Number(n||0).toLocaleString("en-LK");
 const aliasEmail=u=>u.trim().toLowerCase()+"@rjindoor.local";
 const todayISO=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`};
 const validDate=s=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(s))return false;const [y,m,d]=s.split("-").map(Number);const date=new Date(y,m-1,d);return date.getFullYear()===y&&date.getMonth()===m-1&&date.getDate()===d};
+const timeMinutes=(s,isEnd=false)=>{const [h,m]=s.split(":").map(Number);return isEnd&&h===0&&m===0?1440:h*60+m};
 export default function App(){
  const [user,setUser]=useState(null),[ready,setReady]=useState(false),[username,setUsername]=useState(""),[password,setPassword]=useState(""),[error,setError]=useState("");
  const [tab,setTab]=useState("Dashboard"),[customerSearch,setCustomerSearch]=useState(""),[bookings,setBookings]=useState([]),[requests,setRequests]=useState([]),[staff,setStaff]=useState([]),[expenses,setExpenses]=useState([]),[busy,setBusy]=useState(false);
@@ -24,7 +25,7 @@ export default function App(){
  const collected=active.reduce((n,b)=>n+Number(b.advance||0),0);
  async function login(e){e.preventDefault();setError("");try{await signInWithEmailAndPassword(auth,aliasEmail(username),password)}catch(e){setError("Login failed. Check username, password and admins/{uid} setup.")}}
  async function saveBooking(e){e.preventDefault();setBusy(true);try{
- if(!form.customer.trim()||form.customer.trim().length>80||!/^\+?[0-9 ()-]{7,20}$/.test(form.phone.trim())||!validDate(form.date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.end)||form.end<=form.start||!Number.isFinite(Number(form.price))||Number(form.price)<=0)throw Error("Check customer details, phone, date, price and time.");
+ if(!form.customer.trim()||form.customer.trim().length>80||!/^\+?[0-9 ()-]{7,20}$/.test(form.phone.trim())||!validDate(form.date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.start)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(form.end)||timeMinutes(form.end,true)<=timeMinutes(form.start)||!Number.isFinite(Number(form.price))||Number(form.price)<=0)throw Error("Check customer details, phone, date, price and time.");
  const price=Number(form.price),discount=Number(form.discount||0),advance=Number(form.advance||0);
  if(discount>price||advance>price-discount)throw Error("Discount or advance is greater than the payable amount.");
  const bookingRef=doc(collection(db,"bookings"));
@@ -34,7 +35,7 @@ export default function App(){
   const sameDay=await tx.get(query(collection(db,"bookings"),where("date","==",form.date)));
   const permanent=await tx.get(query(collection(db,"bookings"),where("bookingType","==","Permanent")));
   const future= form.bookingType==="Permanent" ? await tx.get(query(collection(db,"bookings"),where("date",">=",form.date))) : null;
-  const overlaps=(d)=>d.data().status!=="Cancelled"&&form.start<d.data().end&&form.end>d.data().start;
+  const overlaps=(d)=>d.data().status!=="Cancelled"&&timeMinutes(form.start)<timeMinutes(d.data().end,true)&&timeMinutes(form.end,true)>timeMinutes(d.data().start);
   const permanentClash=permanent.docs.some(d=>d.data().status!=="Cancelled"&&d.data().date<=form.date&&overlaps(d));
   const futureClash=future?.docs.some(d=>d.id!==bookingRef.id&&d.data().bookingType!=="Permanent"&&overlaps(d));
   const clash=sameDay.docs.some(d=>d.data().status!=="Cancelled"&&overlaps(d))||permanentClash||futureClash;
